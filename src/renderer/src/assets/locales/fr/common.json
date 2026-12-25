@@ -1153,6 +1153,7 @@
   "PSD missing": "PSD manquant",
   "INITIALIZE": "INITIALIZE",
   "Match Case": "Respecter la casse",
+  "Ignore Accents": "Ignorer les accents",
   "Background Color (click to edit)": "Couleur d’arrière‑plan (cliquer pour modifier)",
   "The PDF file could not be found.": "Le fichier PDF est introuvable.",
   "Sign in": "Se connecter",

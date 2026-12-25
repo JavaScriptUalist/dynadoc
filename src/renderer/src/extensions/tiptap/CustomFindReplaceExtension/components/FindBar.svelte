@@ -9,6 +9,7 @@
   let query = $state('')
   let caseSensitive = $state(false)
   let wholeWord = $state(false)
+  let ignoreAccents = $state(false)
   let currentIdx = $state(0)
   let totalCount = $state(0)
 
@@ -28,32 +29,62 @@
     const q = query
     const cs = caseSensitive
     const ww = wholeWord
-    editor?.commands.setFindQuery(q, { caseSensitive: cs, wholeWord: ww })
+    const ia = ignoreAccents
+    editor?.commands.setFindQuery(q, { caseSensitive: cs, wholeWord: ww, ignoreAccents: ia })
   })
 
-  function next() { editor?.commands.findNext() }
-  function prev() { editor?.commands.findPrev() }
+  function next() {
+    editor?.commands.findNext()
+  }
+  function prev() {
+    editor?.commands.findPrev()
+  }
 
   function close() {
     editor?.commands.clearFind()
     query = ''
-    _$_findBar.update((s) => ({ ...s, open: false, query: '', totalCount: 0, currentIdx: 0 }))
+    _$_findBar.update((s) => ({
+      ...s,
+      open: false,
+      query: '',
+      totalCount: 0,
+      currentIdx: 0,
+      ignoreAccents: false
+    }))
   }
 
   function onInputKeyDown(e: KeyboardEvent) {
-    if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); return }
-    if (e.key === 'Enter') { e.preventDefault(); e.shiftKey ? prev() : next() }
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      e.preventDefault()
+      close()
+      return
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      e.shiftKey ? prev() : next()
+    }
   }
 
-  function toggleCase() { caseSensitive = !caseSensitive }
-  function toggleWord() { wholeWord = !wholeWord }
+  function toggleCase() {
+    caseSensitive = !caseSensitive
+  }
+  function toggleWord() {
+    wholeWord = !wholeWord
+  }
+  function toggleAccents() {
+    ignoreAccents = !ignoreAccents
+  }
 
   // Capture-phase global listener so Cmd+F refocuses even when input is not active
   function onGlobalKeyDown(e: KeyboardEvent) {
     if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
       e.preventDefault()
       e.stopPropagation()
-      tick().then(() => { inputEl?.focus(); inputEl?.select() })
+      tick().then(() => {
+        inputEl?.focus()
+        inputEl?.select()
+      })
     }
   }
 
@@ -85,14 +116,27 @@
       title="Match Case"
       onclick={toggleCase}
       tabindex="-1"
-    >Aa</button>
+    >
+      Aa
+    </button>
 
     <button
       class="flag-btn {wholeWord ? 'active' : ''}"
       title="Match Whole Word"
       onclick={toggleWord}
       tabindex="-1"
-    >W</button>
+    >
+      W
+    </button>
+
+    <button
+      class="flag-btn {ignoreAccents ? 'active' : ''}"
+      title="Ignore Accents"
+      onclick={toggleAccents}
+      tabindex="-1"
+    >
+      Á
+    </button>
 
     <span class="match-count">
       {#if totalCount === 0}
@@ -123,7 +167,7 @@
     background: var(--color-base-200, #1e1e1e);
     border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
     border-radius: 6px;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
     padding: 4px 6px;
     min-width: 280px;
   }
@@ -157,8 +201,13 @@
     flex-shrink: 0;
   }
 
-  .flag-btn:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
-  .flag-btn.active { background: var(--color-primary, #4f8ef7); color: white; }
+  .flag-btn:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  .flag-btn.active {
+    background: var(--color-primary, #4f8ef7);
+    color: white;
+  }
 
   .match-count {
     font-size: 10px;
@@ -168,7 +217,8 @@
     flex-shrink: 0;
   }
 
-  .nav-btn, .close-btn {
+  .nav-btn,
+  .close-btn {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -182,7 +232,8 @@
     flex-shrink: 0;
   }
 
-  .nav-btn:hover, .close-btn:hover {
+  .nav-btn:hover,
+  .close-btn:hover {
     background: color-mix(in srgb, currentColor 10%, transparent);
     color: inherit;
   }

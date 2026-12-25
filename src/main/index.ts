@@ -70,6 +70,7 @@ import http from 'http'
 import crypto from 'crypto'
 import WebSocket, { WebSocketServer } from 'ws'
 import SecurityHelpers from './utils/SecurityHelpers'
+import { createMatchRegex, findTextMatches, type TextMatchOptions } from '../shared/textMatch'
 import {
   isAllowedExternalUrl,
   isAppOwnUrl,
@@ -3162,6 +3163,7 @@ app.whenReady().then(async () => {
     isRegex?: boolean
     caseSensitive?: boolean
     wholeWord?: boolean
+    ignoreAccents?: boolean
     includePattern?: string
     excludePattern?: string
     maxResults?: number
@@ -3314,11 +3316,15 @@ app.whenReady().then(async () => {
     return false
   }
 
-  function createSearchRegExp(query: string, options: SearchFsPayload): RegExp {
-    const source = options.isRegex ? query : escapeRegex(query)
-    const wrapped = options.wholeWord ? `\\b(?:${source})\\b` : source
-    const flags = options.caseSensitive ? 'g' : 'gi'
-    return new RegExp(wrapped, flags)
+  function createSearchRegExp(query: string, options: SearchFsPayload): RegExp | null {
+    // Use the shared module for Unicode-aware matching
+    const matchOptions: TextMatchOptions = {
+      caseSensitive: options.caseSensitive,
+      wholeWord: options.wholeWord,
+      isRegex: options.isRegex,
+      ignoreAccents: options.ignoreAccents
+    }
+    return createMatchRegex(query, matchOptions)
   }
 
   async function collectSearchFiles(
@@ -3416,10 +3422,8 @@ app.whenReady().then(async () => {
     const maxMatchesPerFile = Math.max(1, Number(payload.maxMatchesPerFile || 200))
     const restrictToPaths = Array.isArray(payload.restrictToPaths) ? payload.restrictToPaths : []
 
-    let matcher: RegExp
-    try {
-      matcher = createSearchRegExp(query, payload)
-    } catch {
+    const matcher = createSearchRegExp(query, payload)
+    if (!matcher) {
       return {
         ok: false,
         files: [],
@@ -3429,6 +3433,7 @@ app.whenReady().then(async () => {
         error: 'Invalid regular expression'
       }
     }
+    const useIgnoreAccents = Boolean(payload.ignoreAccents) && !payload.isRegex
 
     const files = await collectSearchFiles(
       rootPath,
@@ -3463,32 +3468,60 @@ app.whenReady().then(async () => {
 
       for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
         const lineText = lines[lineIndex]
-        matcher.lastIndex = 0
-        let found: RegExpExecArray | null = null
 
-        while ((found = matcher.exec(lineText)) !== null) {
-          const matched = found[0] || ''
-          const start = found.index
-          const end = start + matched.length
-
-          items.push({
-            line: lineIndex + 1,
-            column: start + 1,
-            length: Math.max(1, matched.length),
-            preview: lineText.trim(),
-            before: lineText.slice(0, start),
-            match: matched || lineText.slice(start, end),
-            after: lineText.slice(end)
+        if (useIgnoreAccents) {
+          // Use findTextMatches for proper accent folding with offset mapping
+          const matchRanges = findTextMatches(lineText, query, {
+            caseSensitive: payload.caseSensitive,
+            wholeWord: payload.wholeWord,
+            ignoreAccents: true
           })
-          totalMatches += 1
+          for (const range of matchRanges) {
+            items.push({
+              line: lineIndex + 1,
+              column: range.start + 1,
+              length: Math.max(1, range.end - range.start),
+              preview: lineText.trim(),
+              before: lineText.slice(0, range.start),
+              match: range.match,
+              after: lineText.slice(range.end)
+            })
+            totalMatches += 1
 
-          if (matched.length === 0) {
-            matcher.lastIndex += 1
+            if (items.length >= maxMatchesPerFile || totalMatches >= maxResults) {
+              truncated = true
+              break
+            }
           }
+        } else {
+          // Use regex for standard matching (no accent folding needed)
+          matcher.lastIndex = 0
+          let found: RegExpExecArray | null = null
 
-          if (items.length >= maxMatchesPerFile || totalMatches >= maxResults) {
-            truncated = true
-            break
+          while ((found = matcher.exec(lineText)) !== null) {
+            const matched = found[0] || ''
+            const start = found.index
+            const end = start + matched.length
+
+            items.push({
+              line: lineIndex + 1,
+              column: start + 1,
+              length: Math.max(1, matched.length),
+              preview: lineText.trim(),
+              before: lineText.slice(0, start),
+              match: matched || lineText.slice(start, end),
+              after: lineText.slice(end)
+            })
+            totalMatches += 1
+
+            if (matched.length === 0) {
+              matcher.lastIndex += 1
+            }
+
+            if (items.length >= maxMatchesPerFile || totalMatches >= maxResults) {
+              truncated = true
+              break
+            }
           }
         }
 
@@ -3535,10 +3568,8 @@ app.whenReady().then(async () => {
       }
     }
 
-    let matcher: RegExp
-    try {
-      matcher = createSearchRegExp(query, payload)
-    } catch {
+    const matcher = createSearchRegExp(query, payload)
+    if (!matcher) {
       return {
         ok: false,
         changedFiles: 0,
@@ -3547,6 +3578,7 @@ app.whenReady().then(async () => {
         error: 'Invalid regular expression'
       }
     }
+    const useIgnoreAccents = Boolean(payload.ignoreAccents) && !payload.isRegex
 
     const includeMatchers = compilePatternList(payload.includePattern || '')
     const excludeMatchers = compilePatternList(payload.excludePattern || '')
@@ -3575,13 +3607,33 @@ app.whenReady().then(async () => {
       if (hasBinaryContent(buffer)) continue
 
       const content = buffer.toString('utf-8')
-      matcher.lastIndex = 0
 
       let localCount = 0
-      const updated = content.replace(matcher, () => {
-        localCount += 1
-        return replaceText
-      })
+      let updated: string
+
+      if (useIgnoreAccents) {
+        // Use findTextMatches for proper accent folding with offset mapping
+        const matches = findTextMatches(content, query, {
+          caseSensitive: payload.caseSensitive,
+          wholeWord: payload.wholeWord,
+          ignoreAccents: true
+        })
+        if (matches.length === 0) continue
+
+        // Replace from last to first to preserve positions
+        updated = content
+        for (let i = matches.length - 1; i >= 0; i--) {
+          const m = matches[i]
+          updated = updated.slice(0, m.start) + replaceText + updated.slice(m.end)
+        }
+        localCount = matches.length
+      } else {
+        matcher.lastIndex = 0
+        updated = content.replace(matcher, () => {
+          localCount += 1
+          return replaceText
+        })
+      }
 
       if (localCount === 0) continue
 

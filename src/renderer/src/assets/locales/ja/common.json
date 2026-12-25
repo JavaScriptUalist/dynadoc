@@ -1153,6 +1153,7 @@
   "PSD missing": "PSDが不足しています",
   "INITIALIZE": "INITIALIZE",
   "Match Case": "大文字小文字を区別",
+  "Ignore Accents": "アクセント記号を無視",
   "Background Color (click to edit)": "背景色（クリックして編集）",
   "The PDF file could not be found.": "PDFファイルが見つかりませんでした。",
   "Sign in": "サインイン",

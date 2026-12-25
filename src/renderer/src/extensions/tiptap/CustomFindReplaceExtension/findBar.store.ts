@@ -5,6 +5,7 @@ export type FindBarState = {
   query: string
   caseSensitive: boolean
   wholeWord: boolean
+  ignoreAccents: boolean
   currentIdx: number
   totalCount: number
 }
@@ -14,6 +15,7 @@ export const _$_findBar = writable<FindBarState>({
   query: '',
   caseSensitive: false,
   wholeWord: false,
+  ignoreAccents: false,
   currentIdx: 0,
   totalCount: 0
 })

@@ -3,6 +3,7 @@ import { Plugin, PluginKey, TextSelection, NodeSelection } from 'prosemirror-sta
 import { Decoration, DecorationSet } from 'prosemirror-view'
 import { _$_findBar } from './findBar.store'
 import { getMonacoContentBySrc } from './monacoContentRegistry'
+import { findTextMatches, type TextMatchOptions } from '../../../../shared/textMatch'
 
 const findKey = new PluginKey<FindPluginState>('findReplace')
 const META = 'findReplace'
@@ -17,6 +18,7 @@ interface FindPluginState {
   query: string
   caseSensitive: boolean
   wholeWord: boolean
+  ignoreAccents: boolean
   currentIdx: number
   matches: Match[]
   decorations: DecorationSet
@@ -24,28 +26,16 @@ interface FindPluginState {
 
 const MONACO_NODE_NAME = 'monacoCodeBlock'
 
-function textMatches(text: string, q: string, wholeWord: boolean, idx: number, qLen: number): boolean {
-  if (!wholeWord) return true
-  const before = idx > 0 ? text[idx - 1] : '\n'
-  const after = idx + qLen < text.length ? text[idx + qLen] : '\n'
-  return !/\w/.test(before) && !/\w/.test(after)
-}
-
-function buildMatches(doc: any, query: string, caseSensitive: boolean, wholeWord: boolean): Match[] {
+function buildMatches(doc: any, query: string, options: TextMatchOptions): Match[] {
   const results: Match[] = []
   if (!query) return results
 
-  const q = caseSensitive ? query : query.toLowerCase()
-
   doc.descendants((node: any, pos: number) => {
     if (node.isText && node.text) {
-      const text: string = caseSensitive ? node.text : node.text.toLowerCase()
-      let i = text.indexOf(q)
-      while (i !== -1) {
-        if (textMatches(text, q, wholeWord, i, q.length)) {
-          results.push({ from: pos + i, to: pos + i + q.length })
-        }
-        i = text.indexOf(q, i + 1)
+      const text: string = node.text
+      const ranges = findTextMatches(text, query, options)
+      for (const range of ranges) {
+        results.push({ from: pos + range.start, to: pos + range.end })
       }
       return
     }
@@ -55,8 +45,8 @@ function buildMatches(doc: any, query: string, caseSensitive: boolean, wholeWord
       const src: string = node.attrs?.src || ''
       const content = getMonacoContentBySrc(src)
       if (content) {
-        const hay = caseSensitive ? content : content.toLowerCase()
-        if (hay.includes(q)) {
+        const ranges = findTextMatches(content, query, options)
+        if (ranges.length > 0) {
           results.push({ from: pos, to: pos + node.nodeSize, isAtom: true })
         }
       }
@@ -96,10 +86,21 @@ export const CustomFindReplaceExtension = Extension.create({
   addCommands() {
     return {
       setFindQuery:
-        (query: string, opts: { caseSensitive?: boolean; wholeWord?: boolean } = {}) =>
+        (
+          query: string,
+          opts: { caseSensitive?: boolean; wholeWord?: boolean; ignoreAccents?: boolean } = {}
+        ) =>
         ({ state, dispatch }: any) => {
           if (dispatch)
-            dispatch(state.tr.setMeta(META, { query, caseSensitive: opts.caseSensitive ?? false, wholeWord: opts.wholeWord ?? false, currentIdx: 0 }))
+            dispatch(
+              state.tr.setMeta(META, {
+                query,
+                caseSensitive: opts.caseSensitive ?? false,
+                wholeWord: opts.wholeWord ?? false,
+                ignoreAccents: opts.ignoreAccents ?? false,
+                currentIdx: 0
+              })
+            )
           return true
         },
 
@@ -114,7 +115,9 @@ export const CustomFindReplaceExtension = Extension.create({
             const sel = match.isAtom
               ? NodeSelection.create(state.doc, match.from)
               : TextSelection.create(state.doc, match.from, match.to)
-            dispatch(state.tr.setMeta(META, { currentIdx: nextIdx }).setSelection(sel).scrollIntoView())
+            dispatch(
+              state.tr.setMeta(META, { currentIdx: nextIdx }).setSelection(sel).scrollIntoView()
+            )
           }
           return true
         },
@@ -130,7 +133,9 @@ export const CustomFindReplaceExtension = Extension.create({
             const sel = match.isAtom
               ? NodeSelection.create(state.doc, match.from)
               : TextSelection.create(state.doc, match.from, match.to)
-            dispatch(state.tr.setMeta(META, { currentIdx: prevIdx }).setSelection(sel).scrollIntoView())
+            dispatch(
+              state.tr.setMeta(META, { currentIdx: prevIdx }).setSelection(sel).scrollIntoView()
+            )
           }
           return true
         },
@@ -154,6 +159,7 @@ export const CustomFindReplaceExtension = Extension.create({
               query: '',
               caseSensitive: false,
               wholeWord: false,
+              ignoreAccents: false,
               currentIdx: 0,
               matches: [],
               decorations: DecorationSet.empty
@@ -162,18 +168,19 @@ export const CustomFindReplaceExtension = Extension.create({
           apply(tr, prev, _old, newState): FindPluginState {
             const meta = tr.getMeta(META)
 
-            let { query, caseSensitive, wholeWord, currentIdx } = prev
+            let { query, caseSensitive, wholeWord, ignoreAccents, currentIdx } = prev
 
             if (meta) {
               if (meta.query !== undefined) query = meta.query
               if (meta.caseSensitive !== undefined) caseSensitive = meta.caseSensitive
               if (meta.wholeWord !== undefined) wholeWord = meta.wholeWord
+              if (meta.ignoreAccents !== undefined) ignoreAccents = meta.ignoreAccents
               if (meta.currentIdx !== undefined) currentIdx = meta.currentIdx
             }
 
             const needsRebuild = !!(meta || tr.docChanged)
             const matches = needsRebuild
-              ? buildMatches(newState.doc, query, caseSensitive, wholeWord)
+              ? buildMatches(newState.doc, query, { caseSensitive, wholeWord, ignoreAccents })
               : prev.matches
 
             if (currentIdx >= matches.length) currentIdx = 0
@@ -194,7 +201,15 @@ export const CustomFindReplaceExtension = Extension.create({
               )
             })
 
-            return { query, caseSensitive, wholeWord, currentIdx, matches, decorations }
+            return {
+              query,
+              caseSensitive,
+              wholeWord,
+              ignoreAccents,
+              currentIdx,
+              matches,
+              decorations
+            }
           }
         },
         props: {
