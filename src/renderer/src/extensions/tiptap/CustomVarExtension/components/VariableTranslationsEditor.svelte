@@ -44,7 +44,7 @@
 </script>
 
 <div
-  class="flex flex-col gap-1.5 rounded-sm border border-base-content/15 bg-base-200 p-2 text-[11px] text-base-content"
+  class="flex flex-col gap-1.5 rounded-sm border border-[var(--line)] bg-base-200 p-2 text-[11px] text-base-content"
   role="group"
   aria-label={$_('Values per language')}
 >
@@ -64,7 +64,7 @@
       {#if isRichText}
         <button
           type="button"
-          class="min-w-0 flex-1 truncate rounded-sm border border-base-content/20 bg-base-100 px-1.5 py-1 text-start hover:border-primary"
+          class="min-w-0 flex-1 truncate rounded-sm border border-[var(--fieldline)] bg-base-100 px-1.5 py-1 text-start hover:border-primary"
           aria-label={$_('Value in {language}', { values: { language: name } })}
           onclick={() => (editingRichText = tag)}
         >
@@ -74,7 +74,7 @@
         <input
           type="text"
           dir="auto"
-          class="min-w-0 flex-1 rounded-sm border border-base-content/20 bg-base-100 px-1.5 py-1 outline-none focus:border-primary"
+          class="min-w-0 flex-1 rounded-sm border border-[var(--fieldline)] bg-base-100 px-1.5 py-1 outline-none focus:border-primary"
           aria-label={$_('Value in {language}', { values: { language: name } })}
           value={translations?.[tag] ?? ''}
           onchange={(event) => setValue(tag, event.currentTarget.value.trim())}

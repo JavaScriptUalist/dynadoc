@@ -36,7 +36,7 @@
 </script>
 
 <select
-  class="w-full min-w-0 bg-base-100 text-base-content border border-base-content/20 rounded-sm px-1.5 py-1 text-[11px] outline-none focus:border-primary"
+  class="w-full min-w-0 bg-base-100 text-base-content border border-[var(--fieldline)] rounded-sm px-1.5 py-1 text-[11px] outline-none focus:border-primary"
   aria-label={label}
   {value}
   onchange={(event) => {
